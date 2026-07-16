@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+indonesian_news.csv
+.env
+.idea/
+.vscode/

@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IR System — TF-IDF vs Word2Vec</title>
+  <style>
+    /* ── Reset & Variables ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-base   : #0d0f14;
+      --bg-card   : #161a23;
+      --bg-input  : #1e2330;
+      --accent    : #00e5ff;
+      --accent2   : #7c3aed;
+      --accent3   : #10b981;
+      --border    : #2a2f3d;
+      --text      : #e2e8f0;
+      --muted     : #64748b;
+      --danger    : #ef4444;
+      --radius    : 10px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background : var(--bg-base);
+      color      : var(--text);
+      min-height : 100vh;
+      padding    : 0 0 60px;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      background  : linear-gradient(135deg, #0f1117 0%, #1a1f2e 100%);
+      border-bottom: 1px solid var(--border);
+      padding     : 20px 32px;
+      display     : flex;
+      align-items : center;
+      gap         : 16px;
+      position    : sticky;
+      top         : 0;
+      z-index     : 100;
+    }
+    header .logo { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+    header .logo span { color: var(--accent); }
+    header .badge {
+      font-size  : 11px;
+      padding    : 3px 10px;
+      border-radius: 20px;
+      border     : 1px solid var(--accent);
+      color      : var(--accent);
+      margin-left: auto;
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────── */
+    .container { max-width: 1280px; margin: 0 auto; padding: 28px 24px; }
+
+    .info-bar {
+      display     : flex;
+      align-items : center;
+      gap         : 12px;
+      background  : var(--bg-card);
+      border      : 1px solid var(--border);
+      border-radius: var(--radius);
+      padding     : 12px 18px;
+      margin-bottom: 24px;
+      font-size   : 13px;
+      color       : var(--muted);
+    }
+    .info-bar .dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      background: var(--danger);
+      flex-shrink: 0;
+    }
+    .info-bar .dot.on { background: var(--accent3); }
+    .info-bar strong { color: var(--text); }
+
+    /* ── Search Panel ───────────────────────────────────────────────── */
+    .search-card {
+      background   : var(--bg-card);
+      border       : 1px solid var(--border);
+      border-radius: var(--radius);
+      padding      : 24px;
+      margin-bottom: 28px;
+    }
+    .search-card h2 { font-size: 15px; color: var(--muted); margin-bottom: 14px; text-transform: uppercase; letter-spacing: 1px; }
+
+    .search-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .search-input {
+      flex       : 1;
+      min-width  : 260px;
+      padding    : 12px 16px;
+      background : var(--bg-input);
+      border     : 1px solid var(--border);
+      border-radius: var(--radius);
+      color      : var(--text);
+      font-size  : 15px;
+      outline    : none;
+      transition : border-color .2s;
+    }
+    .search-input:focus { border-color: var(--accent); }
+
+    .method-select {
+      padding   : 12px 14px;
+      background: var(--bg-input);
+      border    : 1px solid var(--border);
+      border-radius: var(--radius);
+      color     : var(--text);
+      font-size : 14px;
+      cursor    : pointer;
+      outline   : none;
+    }
+    .method-select:focus { border-color: var(--accent); }
+
+    .btn {
+      padding      : 12px 28px;
+      background   : var(--accent);
+      color        : #000;
+      border       : none;
+      border-radius: var(--radius);
+      font-size    : 14px;
+      font-weight  : 700;
+      cursor       : pointer;
+      transition   : opacity .15s;
+      white-space  : nowrap;
+    }
+    .btn:hover { opacity: .85; }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    .tokens-row {
+      margin-top : 12px;
+      font-size  : 12px;
+      color      : var(--muted);
+    }
+    .token-chip {
+      display       : inline-block;
+      background    : var(--bg-input);
+      border        : 1px solid var(--border);
+      border-radius : 4px;
+      padding       : 2px 7px;
+      margin        : 2px 3px 2px 0;
+      font-family   : monospace;
+      color         : var(--accent);
+    }
+
+    /* ── Results Grid ───────────────────────────────────────────────── */
+    .results-grid {
+      display              : grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap                  : 18px;
+    }
+    @media (max-width: 900px) { .results-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 1200px) and (min-width: 901px) { .results-grid { grid-template-columns: 1fr 1fr; } }
+
+    .result-panel {
+      background   : var(--bg-card);
+      border       : 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow     : hidden;
+    }
+    .panel-header {
+      padding         : 14px 18px;
+      font-weight     : 700;
+      font-size       : 13px;
+      letter-spacing  : 0.5px;
+      display         : flex;
+      align-items     : center;
+      gap             : 8px;
+      text-transform  : uppercase;
+      border-bottom   : 1px solid var(--border);
+    }
+    .panel-header .method-icon { font-size: 16px; }
+    .panel-header.tfidf  { border-top: 3px solid var(--accent); }
+    .panel-header.sg     { border-top: 3px solid var(--accent2); }
+    .panel-header.cbow   { border-top: 3px solid var(--accent3); }
+
+    .panel-body { padding: 12px; }
+
+    .result-item {
+      padding      : 12px 12px;
+      border-radius: 7px;
+      border       : 1px solid transparent;
+      transition   : border-color .15s, background .15s;
+      cursor       : default;
+      margin-bottom: 8px;
+    }
+    .result-item:last-child { margin-bottom: 0; }
+    .result-item:hover { background: var(--bg-input); border-color: var(--border); }
+
+    .result-meta {
+      display     : flex;
+      align-items : center;
+      gap         : 8px;
+      margin-bottom: 5px;
+    }
+    .rank-badge {
+      width       : 22px; height: 22px;
+      border-radius: 50%;
+      background  : var(--bg-input);
+      border      : 1px solid var(--border);
+      font-size   : 11px;
+      font-weight : 700;
+      display     : flex;
+      align-items : center;
+      justify-content: center;
+      flex-shrink : 0;
+    }
+    .rank-badge.top1 { background: #7c3aed33; border-color: var(--accent2); color: var(--accent2); }
+    .rank-badge.top2 { background: #00e5ff22; border-color: var(--accent); color: var(--accent); }
+    .rank-badge.top3 { background: #10b98122; border-color: var(--accent3); color: var(--accent3); }
+
+    .result-title { font-size: 13px; font-weight: 600; flex: 1; }
+    .score-badge {
+      font-size   : 11px;
+      color       : var(--muted);
+      font-family : monospace;
+      flex-shrink : 0;
+    }
+    .result-snippet { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+    /* ── Score Bar ──────────────────────────────────────────────────── */
+    .score-bar {
+      height       : 3px;
+      border-radius: 2px;
+      margin-top   : 6px;
+      background   : var(--bg-input);
+      overflow     : hidden;
+    }
+    .score-fill { height: 100%; border-radius: 2px; }
+    .tfidf  .score-fill { background: var(--accent); }
+    .sg     .score-fill { background: var(--accent2); }
+    .cbow   .score-fill { background: var(--accent3); }
+
+    /* ── Empty / Loading ────────────────────────────────────────────── */
+    .empty {
+      text-align : center;
+      padding    : 32px;
+      color      : var(--muted);
+      font-size  : 13px;
+    }
+    .empty .icon { font-size: 32px; margin-bottom: 10px; }
+
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin: 0 auto 12px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-overlay {
+      display     : flex;
+      flex-direction: column;
+      align-items : center;
+      justify-content: center;
+      padding     : 40px;
+    }
+    .loading-overlay p { color: var(--muted); font-size: 13px; }
+
+    /* ── Comparison Table ───────────────────────────────────────────── */
+    .compare-section {
+      margin-top   : 28px;
+      background   : var(--bg-card);
+      border       : 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow     : hidden;
+    }
+    .compare-section h3 {
+      padding     : 14px 18px;
+      font-size   : 13px;
+      font-weight : 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border);
+      color       : var(--muted);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { padding: 10px 14px; text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+    td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--bg-input); }
+    .match-yes { color: var(--accent3); font-weight: 600; }
+    .match-no  { color: var(--muted); }
+
+    /* ── Info Card (Human Perception) ───────────────────────────────── */
+    .info-card {
+      background   : var(--bg-card);
+      border       : 1px solid var(--border);
+      border-left  : 4px solid var(--accent3);
+      border-radius: var(--radius);
+      padding      : 20px 24px;
+      margin-top   : 28px;
+    }
+    .info-card h3 { font-size: 15px; color: var(--accent3); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;}
+    .info-card p { font-size: 13px; color: var(--text); line-height: 1.6; margin-bottom: 10px; }
+    .info-card ul { margin-left: 20px; font-size: 13px; color: var(--muted); line-height: 1.6; margin-bottom: 10px; }
+    .info-card ul li { margin-bottom: 6px; }
+    .info-card strong { color: var(--text); }
+
+    /* ── Toast ──────────────────────────────────────────────────────── */
+    #toast {
+      position   : fixed;
+      bottom     : 24px;
+      right      : 24px;
+      background : #1e2330;
+      border     : 1px solid var(--border);
+      border-radius: 8px;
+      padding    : 12px 18px;
+      font-size  : 13px;
+      color      : var(--danger);
+      display    : none;
+      z-index    : 999;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">IR<span>Compare</span></div>
+  <div style="font-size:13px;color:var(--muted)">TF-IDF &nbsp;vs&nbsp; Word2Vec (Skip-gram / CBOW)</div>
+  <div class="badge">Information Retrieval UAS</div>
+</header>
+
+<div class="container">
+
+  <!-- Status Bar -->
+  <div class="info-bar" id="statusBar">
+    <div class="dot" id="statusDot"></div>
+    <span id="statusText">Memeriksa status model…</span>
+  </div>
+
+  <!-- Search Panel -->
+  <div class="search-card">
+    <h2>🔍 Pencarian Dokumen</h2>
+    <div class="search-row">
+      <input class="search-input" id="queryInput" type="text"
+             placeholder="Masukkan query pencarian, contoh: teknologi kecerdasan buatan…"
+             autocomplete="off" />
+      <select class="method-select" id="methodSelect">
+        <option value="all">Semua Metode</option>
+        <option value="tfidf">TF-IDF saja</option>
+        <option value="sg">Word2Vec Skip-gram saja</option>
+        <option value="cbow">Word2Vec CBOW saja</option>
+      </select>
+      <button class="btn" id="searchBtn" onclick="doSearch()">Cari</button>
+    </div>
+    <div class="tokens-row" id="tokensRow" style="display:none">
+      <span style="margin-right:6px">Token setelah preprocessing:</span>
+      <span id="tokenChips"></span>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="resultsArea"></div>
+
+  <!-- Comparison Table -->
+  <div class="compare-section" id="compareSection" style="display:none">
+    <h3>📊 Perbandingan Relevansi Top-5 (overlap antar metode)</h3>
+    <div id="compareTableWrap"></div>
+  </div>
+
+  <!-- Human Perception Info -->
+  <div class="info-card" id="humanPerceptionInfo" style="display:none">
+    <h3>🧠 Metode yang Paling Mendekati Persepsi Manusia (Human Label)</h3>
+    <p>Berdasarkan evaluasi terhadap penalaran dan pemahaman bahasa, metode <strong>Word2Vec (terutama Skip-gram)</strong> umumnya dinilai paling mendekati persepsi atau penilaian manusia (<i>human label</i>) dibandingkan metode pencocokan leksikal murni seperti TF-IDF.</p>
+    <ul>
+      <li><strong>TF-IDF:</strong> Mengandalkan <em>lexical match</em> (pencocokan string kata yang persis). Jika pengguna mencari "kendaraan" namun dokumen berisi "mobil", TF-IDF tidak akan menemukan kemiripan tersebut karena tidak memahami konteks kata.</li>
+      <li><strong>Word2Vec (Skip-gram & CBOW):</strong> Mengandalkan <em>semantic match</em>. Kata-kata direpresentasikan sebagai vektor berdimensi padat sehingga kata dengan makna serupa (sinonim) akan berada berdekatan. <strong>Skip-gram</strong> seringkali sedikit lebih baik pada dataset dengan korpus tidak terlalu besar dan menangkap nuansa kata-kata langka, menjadikannya paling relevan dengan bagaimana manusia mengaitkan topik atau konsep.</li>
+    </ul>
+    <p>Oleh karena itu, meskipun TF-IDF bagus untuk pencarian kata kunci yang sangat spesifik, hasil dari <strong>Word2Vec</strong> umumnya lebih relevan dalam menangkap maksud dan sinonim pencarian layaknya persepsi manusia sesungguhnya.</p>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+  /* ── State ──────────────────────────────────────────────────────── */
+  let modelReady = false;
+
+  /* ── Status polling ─────────────────────────────────────────────── */
+  async function checkStatus() {
+    try {
+      const res  = await fetch('/api/status');
+      const data = await res.json();
+      const dot  = document.getElementById('statusDot');
+      const txt  = document.getElementById('statusText');
+      if (data.ready) {
+        dot.classList.add('on');
+        txt.innerHTML = `Model siap &nbsp;·&nbsp; <strong>${data.n_docs.toLocaleString()}</strong> dokumen terindeks`;
+        modelReady = true;
+      } else {
+        txt.textContent = 'Model sedang dimuat, harap tunggu…';
+        setTimeout(checkStatus, 2000);
+      }
+    } catch {
+      setTimeout(checkStatus, 3000);
+    }
+  }
+  checkStatus();
+
+  /* ── Enter key ──────────────────────────────────────────────────── */
+  document.getElementById('queryInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') doSearch();
+  });
+
+  /* ── Toast ──────────────────────────────────────────────────────── */
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => t.style.display = 'none', 3500);
+  }
+
+  /* ── Main search ─────────────────────────────────────────────────── */
+  async function doSearch() {
+    const query  = document.getElementById('queryInput').value.trim();
+    const method = document.getElementById('methodSelect').value;
+    const btn    = document.getElementById('searchBtn');
+
+    if (!query) { showToast('Query tidak boleh kosong!'); return; }
+    if (!modelReady) { showToast('Model belum siap, tunggu sebentar…'); return; }
+
+    btn.disabled = true;
+    btn.textContent = 'Mencari…';
+
+    // show loading
+    document.getElementById('resultsArea').innerHTML = renderLoading(method);
+    document.getElementById('compareSection').style.display = 'none';
+    document.getElementById('humanPerceptionInfo').style.display = 'none';
+    document.getElementById('tokensRow').style.display = 'none';
+
+    try {
+      const res  = await fetch('/api/search', {
+        method : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body   : JSON.stringify({ query, method, top_k: 10 }),
+      });
+      const data = await res.json();
+
+      if (data.error) { showToast(data.error); }
+      else            { renderResults(data, method); }
+
+    } catch (err) {
+      showToast('Terjadi kesalahan: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Cari';
+    }
+  }
+
+  /* ── Render helpers ─────────────────────────────────────────────── */
+  function renderLoading(method) {
+    const panels = getPanels(method);
+    return `<div class="results-grid">` +
+      panels.map(p => `
+        <div class="result-panel">
+          <div class="panel-header ${p.cls}">${p.icon} ${p.label}</div>
+          <div class="loading-overlay"><div class="spinner"></div><p>Memproses…</p></div>
+        </div>`).join('') +
+      `</div>`;
+  }
+
+  function getPanels(method) {
+    const all = [
+      { key:'tfidf',    cls:'tfidf', icon:'📐', label:'TF-IDF + Cosine Similarity' },
+      { key:'skipgram', cls:'sg',    icon:'⚡', label:'Word2Vec Skip-gram' },
+      { key:'cbow',     cls:'cbow',  icon:'🌀', label:'Word2Vec CBOW' },
+    ];
+    if (method === 'all') return all;
+    const map = { tfidf:'tfidf', sg:'skipgram', cbow:'cbow' };
+    return all.filter(p => p.key === map[method]);
+  }
+
+  function rankClass(rank) {
+    if (rank === 1) return 'top1';
+    if (rank === 2) return 'top2';
+    if (rank === 3) return 'top3';
+    return '';
+  }
+
+  function renderItem(item, panelCls, maxScore) {
+    const pct = maxScore > 0 ? (item.score / maxScore * 100).toFixed(1) : 0;
+    return `
+      <div class="result-item">
+        <div class="result-meta">
+          <div class="rank-badge ${rankClass(item.rank)}">${item.rank}</div>
+          <div class="result-title">${escHtml(item.title) || '(no title)'}</div>
+          <div class="score-badge">${item.score.toFixed(4)}</div>
+        </div>
+        <div class="result-snippet">${escHtml(item.snippet)}</div>
+        <div class="score-bar ${panelCls}">
+          <div class="score-fill" style="width:${pct}%"></div>
+        </div>
+      </div>`;
+  }
+
+  function renderPanel(items, panel) {
+    const maxScore = items.length ? items[0].score : 1;
+    const body = items.length
+      ? items.map(i => renderItem(i, panel.cls, maxScore)).join('')
+      : `<div class="empty"><div class="icon">🔍</div>Tidak ada hasil ditemukan.</div>`;
+    return `
+      <div class="result-panel">
+        <div class="panel-header ${panel.cls}">${panel.icon} ${panel.label}
+          <span style="margin-left:auto;font-size:11px;color:var(--muted);text-transform:none;font-weight:400">
+            ${items.length} hasil
+          </span>
+        </div>
+        <div class="panel-body">${body}</div>
+      </div>`;
+  }
+
+  function renderResults(data, method) {
+    // tokens
+    if (data.q_tokens && data.q_tokens.length) {
+      document.getElementById('tokensRow').style.display = 'block';
+      document.getElementById('tokenChips').innerHTML =
+        data.q_tokens.map(t => `<span class="token-chip">${escHtml(t)}</span>`).join('');
+    }
+
+    const panels = getPanels(method);
+    const keyMap = { tfidf:'tfidf', skipgram:'skipgram', cbow:'cbow' };
+
+    let html = `<div class="results-grid">`;
+    for (const p of panels) {
+      const items = data[p.key] || [];
+      html += renderPanel(items, p);
+    }
+    html += `</div>`;
+    document.getElementById('resultsArea').innerHTML = html;
+
+    // comparison table only when all 3 methods
+    if (method === 'all' && data.tfidf && data.skipgram && data.cbow) {
+      renderCompare(data.tfidf, data.skipgram, data.cbow);
+    }
+  }
+
+  function renderCompare(tfidf, sg, cbow) {
+    const top5_tfidf = tfidf.slice(0,5).map(r => r.doc_id);
+    const top5_sg    = sg.slice(0,5).map(r => r.doc_id);
+    const top5_cbow  = cbow.slice(0,5).map(r => r.doc_id);
+
+    // union of all doc_ids in top5
+    const allIds = [...new Set([...top5_tfidf, ...top5_sg, ...top5_cbow])];
+
+    // build lookup maps
+    const mapTF   = Object.fromEntries(tfidf.map(r => [r.doc_id, r]));
+    const mapSG   = Object.fromEntries(sg.map(r => [r.doc_id, r]));
+    const mapCBOW = Object.fromEntries(cbow.map(r => [r.doc_id, r]));
+
+    let rows = '';
+    for (const id of allIds) {
+      const inTF   = top5_tfidf.includes(id);
+      const inSG   = top5_sg.includes(id);
+      const inCBOW = top5_cbow.includes(id);
+      const title  = (mapTF[id] || mapSG[id] || mapCBOW[id])?.title || id;
+      const score_tf   = mapTF[id]   ? mapTF[id].score.toFixed(4)   : '—';
+      const score_sg   = mapSG[id]   ? mapSG[id].score.toFixed(4)   : '—';
+      const score_cbow = mapCBOW[id] ? mapCBOW[id].score.toFixed(4) : '—';
+      const allMatch = inTF && inSG && inCBOW;
+
+      rows += `
+        <tr>
+          <td style="max-width:300px">${escHtml(title)}</td>
+          <td class="${inTF   ? 'match-yes' : 'match-no'}">${inTF   ? '✓ ' + score_tf   : '✗'}</td>
+          <td class="${inSG   ? 'match-yes' : 'match-no'}">${inSG   ? '✓ ' + score_sg   : '✗'}</td>
+          <td class="${inCBOW ? 'match-yes' : 'match-no'}">${inCBOW ? '✓ ' + score_cbow : '✗'}</td>
+          <td>${allMatch ? '<span class="match-yes">✓ Semua setuju</span>' : '<span class="match-no">Beda</span>'}</td>
+        </tr>`;
+    }
+    
+    // Hitung rata-rata skor top-5 untuk merangking metode
+    const avgScore = (arr) => {
+      const top = arr.slice(0, 5);
+      if (top.length === 0) return 0;
+      return top.reduce((sum, item) => sum + item.score, 0) / top.length;
+    };
+    
+    const tfidf_avg = avgScore(tfidf);
+    const sg_avg    = avgScore(sg);
+    const cbow_avg  = avgScore(cbow);
+    
+    const methodScores = [
+      { name: 'Word2Vec (Skip-gram)', score: sg_avg, desc: 'Mengandalkan semantic match. Skor didapat dari rata-rata cosine similarity Top-5 dokumen.' },
+      { name: 'Word2Vec (CBOW)', score: cbow_avg, desc: 'Mengandalkan semantic match keseluruhan konteks. Skor didapat dari rata-rata cosine similarity Top-5 dokumen.' },
+      { name: 'TF-IDF', score: tfidf_avg, desc: 'Mengandalkan lexical match (pencocokan kata persis). Skor didapat dari rata-rata cosine similarity Top-5 dokumen.' }
+    ];
+    
+    // Urutkan metode berdasarkan rata-rata skor tertinggi
+    methodScores.sort((a, b) => b.score - a.score);
+    
+    let rankRows = '';
+    methodScores.forEach((m, index) => {
+      rankRows += `
+        <tr>
+          <td><div style="font-weight:700; color:var(--accent2); padding: 4px 10px; background: #7c3aed1a; border-radius: 4px; display: inline-block; min-width: 40px; text-align: center;">#${index + 1}</div></td>
+          <td style="font-weight:bold">${m.name}</td>
+          <td>${m.score.toFixed(4)}</td>
+          <td style="color:var(--muted)">${m.desc}</td>
+        </tr>`;
+    });
+
+    document.getElementById('compareSection').style.display = 'block';
+    document.getElementById('humanPerceptionInfo').style.display = 'block';
+    document.getElementById('compareTableWrap').innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Dokumen</th>
+            <th>TF-IDF</th>
+            <th>Skip-gram</th>
+            <th>CBOW</th>
+            <th>Konsensus</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      
+      <h3 style="margin-top: 20px; padding: 14px 18px; font-size: 13px; font-weight: 700; text-transform: uppercase; border-bottom: 1px solid var(--border); border-top: 1px solid var(--border); color: var(--muted); background: var(--bg-card);">🏆 Perangkingan Metode / Model Berdasarkan Relevansi</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 80px">Rank</th>
+            <th>Metode / Model</th>
+            <th>Rata-rata Skor Top-5</th>
+            <th>Keterangan & Perhitungan</th>
+          </tr>
+        </thead>
+        <tbody>${rankRows}</tbody>
+      </table>`;
+  }
+
+  function escHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g,'&amp;')
+      .replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;');
+  }
+</script>
+
+</body>
+</html>
